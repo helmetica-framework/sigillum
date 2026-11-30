@@ -1,3 +1,33 @@
 = Architecture
 
-TODO: how it works: reconcile flow, owned resources.
+Sigillum is one reconciler, the `NetworkConfigManager`.
+A reagent renders one `NetworkConfig` into each instance namespace; sigillum turns it into a `NetworkPolicy` and, for exposures, into Gateway API objects.
+Everything it writes is owned by the NetworkConfig and applied with server-side apply.
+
+== Who may connect
+
+The `NetworkPolicy` lets in, in this order of precedence:
+
+* every namespace, when `spec.allowAllNamespaces` is set,
+* otherwise the claim's namespace, read from the instance namespace's chrysopoeia annotation,
+* the namespaces in `spec.allowedNamespaces`,
+* the gateway pods of the ``ExposureClass``es the exposures resolve to, so exposed traffic is not blocked by the policy that is meant to protect it.
+
+A namespace without a claim, no allowed namespaces and no exposures gets no policy at all, rather than one that allows everything by mistake.
+
+== Exposures
+
+For each entry in `spec.expose`, sigillum:
+
+. resolves the `ExposureClass`: the one the entry names, or the class named after its protocol, for example `tcp`,
+. picks a shard: a Gateway matching the class's `shardSelector` with room for another listener,
+. picks a free port from the class's `portRange`,
+. writes a `ListenerSet` and a `TCPRoute` named `<network config>-<exposure>`,
+. reports the shard, address, port and URL in `status.exposures[]`.
+
+Sigillum never creates Gateways; the platform provides them.
+See xref:explanations/exposures.adoc[Exposures] for what has to be there.
+
+Without the Gateway API CRDs on the cluster, exposures are disabled and only the `NetworkPolicy` is written.
+Sigillum checks once at start, so restart it after installing them.
+A change to an `ExposureClass` reconciles every NetworkConfig using it.
